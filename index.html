@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#090d18">
+    <title>Trailblazer — Platform Lab</title>
+    <link rel="stylesheet" href="style.css">
+  </head>
+  <body>
+    <main class="shell">
+      <header class="masthead">
+        <div class="brand-lockup">
+          <div class="brand-mark" aria-hidden="true"><span>↗</span></div>
+          <div>
+            <p class="eyebrow">REINFORCEMENT LEARNING · EXPERIMENT 01</p>
+            <h1>Trailblazer <span>/ Platform Lab</span></h1>
+          </div>
+        </div>
+        <div class="header-meta">
+          <span class="algorithm-tag"><span class="pulse"></span> PPO · ACTOR–CRITIC</span>
+          <span class="local-tag"><span aria-hidden="true">⌁</span> RUNS LOCALLY</span>
+        </div>
+      </header>
+
+      <section class="layout" aria-label="Game and training controls">
+        <div class="game-column">
+          <section class="game-card" aria-label="The Ridgeline course">
+            <div class="game-frame">
+              <canvas id="game" width="960" height="540" aria-label="Trailblazer platform game"></canvas>
+              <div class="canvas-hud">
+                <div class="hud-course">
+                  <span class="hud-icon" aria-hidden="true">✦</span>
+                  <span><small>CHALLENGE 01</small><strong>THE RIDGELINE</strong></span>
+                </div>
+                <div class="hud-readout">
+                  <span class="mode-dot"></span>
+                  <span id="mode-label">HUMAN PLAY</span>
+                  <i></i>
+                  <span id="progress-label">0% · 0 failures</span>
+                </div>
+              </div>
+              <div class="scene-bottom" aria-hidden="true">
+                <span>RIDGELINE</span>
+                <span>COURSE <b>01</b> / 01 · BEACON AHEAD</span>
+              </div>
+            </div>
+            <div class="game-caption">
+              <div class="course-info">
+                <span class="course-overline">6 BIG JUMPS <b>·</b> 7 MOVING SENTRIES</span>
+                <strong>Find your rhythm. Clear the course.</strong>
+              </div>
+              <div class="key-hint" aria-label="Controls: left and right arrows to move, space to jump">
+                <span>MOVE</span><kbd>←</kbd><kbd>→</kbd><span>JUMP</span><kbd class="space-key">SPACE</kbd>
+              </div>
+            </div>
+          </section>
+          <div class="challenge-strip">
+            <div><span class="challenge-symbol" aria-hidden="true">⌁</span><span><b>Longer gaps</b><small>Commit to your take-off</small></span></div>
+            <div><span class="challenge-symbol sentry-symbol" aria-hidden="true">✳</span><span><b>Moving sentries</b><small>Read their movement</small></span></div>
+            <div><span class="challenge-symbol" aria-hidden="true">↗</span><span><b>Rising platforms</b><small>Time each landing</small></span></div>
+          </div>
+        </div>
+
+        <aside class="panel" aria-label="Agent controls">
+          <div class="panel-topline">
+            <span class="eyebrow">YOUR LEARNING AGENT</span>
+            <span class="agent-state"><span class="state-light"></span> ONLINE</span>
+          </div>
+          <div class="panel-heading">
+            <div>
+              <h2>Training desk</h2>
+              <p class="panel-subtitle">A policy, built from zero.</p>
+            </div>
+            <div class="brain-icon" aria-hidden="true">
+              <svg viewBox="0 0 32 32" fill="none">
+                <path d="M12 7.5a4.5 4.5 0 0 0-7.4 3.4 4.5 4.5 0 0 0 .2 8.5A4.5 4.5 0 0 0 12 24.5V7.5Zm8 0a4.5 4.5 0 0 1 7.4 3.4 4.5 4.5 0 0 1-.2 8.5 4.5 4.5 0 0 1-7.2 5.1V7.5Z" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+                <path d="M12 12h4m-4 8h4m4-8h-4m4 8h-4m-4-4h8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+              </svg>
+            </div>
+          </div>
+
+          <p class="intro">Train on a tougher course with long jumps, rising ground, and sentries that move.</p>
+
+          <div class="button-stack">
+            <button id="train-button" class="button primary" type="button"><span class="button-icon" aria-hidden="true">▶</span> Start training</button>
+            <button id="watch-button" class="button secondary" type="button"><span class="button-icon" aria-hidden="true">◉</span> Watch the agent</button>
+          </div>
+
+          <div class="stats-heading"><span>TRAINING METRICS</span><span>LIVE</span></div>
+          <div class="stats" aria-live="polite">
+            <div class="stat-card"><span>Training steps</span><strong id="steps-stat">0</strong><small>environment frames</small></div>
+            <div class="stat-card"><span>Episodes finished</span><strong id="episodes-stat">0</strong><small>course attempts</small></div>
+            <div class="stat-card"><span>Best progress</span><strong id="best-stat">0%</strong><small>personal best</small></div>
+            <div class="stat-card"><span>Recent success</span><strong id="success-stat">—</strong><small>last 20 attempts</small></div>
+          </div>
+
+          <div class="progress-label"><span>ACTIVE RUN</span><span id="active-run-percent">0%</span></div>
+          <div class="progress-track" role="progressbar" aria-label="Current course progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+            <div id="progress-bar"></div>
+          </div>
+          <p id="status" class="status" role="status">Ready when you are. The agent starts with random weights.</p>
+
+          <div class="panel-footer">
+            <button id="reset-button" class="text-button" type="button"><span aria-hidden="true">↺</span> Reset learned brain</button>
+            <span id="saved-label">NO CHECKPOINT</span>
+          </div>
+        </aside>
+      </section>
+
+      <footer class="note">
+        <span class="note-icon" aria-hidden="true">i</span>
+        <p><strong>Learning, not a pre-trained demo.</strong> PPO, generalized advantage estimation, and a neural network run in your browser. The harder course may take many training steps; mastering it is not guaranteed. Training checkpoints stay on this device.</p>
+        <span class="note-version">LOCAL · V2</span>
+      </footer>
+    </main>
+    <script src="game.js"></script>
+  </body>
+</html>
