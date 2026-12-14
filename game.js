@@ -8,8 +8,9 @@
   const PLAYER_HEIGHT = 34;
   const GROUND_Y = 430;
   const ACTIONS = 6;
-  const OBSERVATIONS = 14;
-  const STORAGE_KEY = "trailblazer-ppo-v2";
+  const OBSERVATIONS = 15;
+  const STORAGE_KEY = "trailblazer-ppo-v4";
+  const CURRICULUM_VERSION = 3;
 
   const platforms = [
     { left: 0, right: 360, top: GROUND_Y },
@@ -28,10 +29,6 @@
     { left: 3070, right: WORLD_WIDTH, top: GROUND_Y },
   ];
 
-  const gaps = platforms.slice(0, -1).flatMap((platform, index) => {
-    const next = platforms[index + 1];
-    return next.left > platform.right ? [{ left: platform.right, right: next.left }] : [];
-  });
   const sentries = [
     { left: 680, right: 790, top: GROUND_Y, radius: 12, period: 150, phase: 0.4 },
     { left: 1120, right: 1260, top: GROUND_Y, radius: 12, period: 185, phase: 2.2 },
@@ -42,13 +39,44 @@
     { left: 3095, right: 3180, top: GROUND_Y, radius: 12, period: 135, phase: 2.8 },
   ];
 
+  const curriculum = [
+    { name: "Run-up", goalX: 360, sentryCount: 0 },
+    { name: "First jump", goalX: 615, sentryCount: 0, firstGap: 80 },
+    { name: "Double jump", goalX: 1300, sentryCount: 0 },
+    { name: "Third jump", goalX: 1900, sentryCount: 0, thirdGap: 80 },
+    { name: "Gap stretch", goalX: 1900, sentryCount: 0 },
+    { name: "First sentry", goalX: 1900, sentryCount: 1 },
+    { name: "Second sentry", goalX: 2360, sentryCount: 2 },
+    { name: "Hazard chain", goalX: 2820, sentryCount: 4 },
+    { name: "Full course", goalX: WORLD_WIDTH - 56, sentryCount: sentries.length },
+  ];
+
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
   const randomIndex = (length) => Math.floor(Math.random() * length);
 
   class PlatformEnvironment {
-    constructor() {
+    constructor(stage = curriculum.length - 1) {
       this.falls = 0;
-      this.reset();
+      this.setCurriculumStage(stage);
+    }
+
+    setCurriculumStage(stage) {
+      this.curriculumStage = clamp(Math.trunc(stage), 0, curriculum.length - 1);
+      const currentStage = curriculum[this.curriculumStage];
+      this.goalX = currentStage.goalX;
+      this.sentryCount = currentStage.sentryCount;
+      this.platforms = platforms.map((platform) => ({ ...platform }));
+      if (currentStage.firstGap) {
+        this.platforms[0].right = this.platforms[1].left - currentStage.firstGap;
+      }
+      if (currentStage.thirdGap) {
+        this.platforms[4].right = this.platforms[5].left - currentStage.thirdGap;
+      }
+      this.gaps = this.platforms.slice(0, -1).flatMap((platform, index) => {
+        const next = this.platforms[index + 1];
+        return next.left > platform.right ? [{ left: platform.right, right: next.left }] : [];
+      });
+      return this.reset();
     }
 
     reset() {
@@ -60,7 +88,7 @@
     }
 
     getSentries() {
-      return sentries.map((sentry) => {
+      return sentries.slice(0, this.sentryCount).map((sentry) => {
         const midpoint = (sentry.left + sentry.right) / 2;
         const amplitude = (sentry.right - sentry.left) / 2 - sentry.radius;
         const angle = (this.steps / sentry.period) * Math.PI * 2 + sentry.phase;
@@ -76,23 +104,23 @@
     observe() {
       const player = this.player;
       const center = player.x + PLAYER_WIDTH / 2;
-      let currentIndex = platforms.findIndex((platform) => center >= platform.left && center <= platform.right);
+      let currentIndex = this.platforms.findIndex((platform) => center >= platform.left && center <= platform.right);
       if (currentIndex < 0) {
         currentIndex = 0;
-        for (let i = 0; i < platforms.length; i += 1) {
-          if (platforms[i].right < center) currentIndex = i;
+        for (let i = 0; i < this.platforms.length; i += 1) {
+          if (this.platforms[i].right < center) currentIndex = i;
         }
       }
 
       let nextIndex = currentIndex + 1;
-      while (nextIndex < platforms.length && platforms[nextIndex].right <= player.x + 2) nextIndex += 1;
-      const current = platforms[currentIndex];
-      const next = platforms[Math.min(nextIndex, platforms.length - 1)];
-      const nextDistance = nextIndex >= platforms.length ? WORLD_WIDTH - player.x : next.left - player.x;
+      while (nextIndex < this.platforms.length && this.platforms[nextIndex].right <= player.x + 2) nextIndex += 1;
+      const current = this.platforms[currentIndex];
+      const next = this.platforms[Math.min(nextIndex, this.platforms.length - 1)];
+      const nextDistance = nextIndex >= this.platforms.length ? WORLD_WIDTH - player.x : next.left - player.x;
       const progress = clamp(player.x / (WORLD_WIDTH - PLAYER_WIDTH), 0, 1);
       const nearestSentry = this.getSentries().reduce((nearest, sentry) =>
-        Math.abs(sentry.x - center) < Math.abs(nearest.x - center) ? sentry : nearest,
-      );
+        !nearest || Math.abs(sentry.x - center) < Math.abs(nearest.x - center) ? sentry : nearest,
+      null);
 
       return [
         progress,
@@ -105,16 +133,18 @@
         clamp((next.right - next.left) / 250, 0, 1),
         clamp((current.right - player.x) / 200, -1, 1),
         clamp((WORLD_WIDTH - player.x) / WORLD_WIDTH, 0, 1),
-        1,
-        clamp((nearestSentry.x - center) / 250, -1, 1),
-        clamp((player.y + PLAYER_HEIGHT / 2 - nearestSentry.y) / 150, -1, 1),
-        clamp(nearestSentry.vx / 3.5, -1, 1),
+        this.curriculumStage / (curriculum.length - 1),
+        clamp((this.goalX - player.x) / WORLD_WIDTH, 0, 1),
+        nearestSentry ? clamp((nearestSentry.x - center) / 250, -1, 1) : 1,
+        nearestSentry ? clamp((player.y + PLAYER_HEIGHT / 2 - nearestSentry.y) / 150, -1, 1) : 0,
+        nearestSentry ? clamp(nearestSentry.vx / 3.5, -1, 1) : 0,
       ];
     }
 
     step(action) {
       const player = this.player;
       const previousX = player.x;
+      const wasGrounded = player.grounded;
       const oldBottom = player.y + PLAYER_HEIGHT;
       const direction = action === 1 || action === 4 ? -1 : action === 2 || action === 3 ? 1 : 0;
       const jump = action === 3 || action === 4 || action === 5;
@@ -137,7 +167,7 @@
 
       const newBottom = player.y + PLAYER_HEIGHT;
       if (player.vy >= 0) {
-        for (const platform of platforms) {
+        for (const platform of this.platforms) {
           const overlapsX = player.x + PLAYER_WIDTH > platform.left && player.x < platform.right;
           if (overlapsX && oldBottom <= platform.top && newBottom >= platform.top) {
             player.y = platform.top - PLAYER_HEIGHT;
@@ -147,10 +177,11 @@
           }
         }
       }
+      const landed = !wasGrounded && player.grounded;
 
       this.steps += 1;
       this.bestProgress = Math.max(this.bestProgress, player.x / WORLD_WIDTH);
-      let reward = (player.x - previousX) * 0.035 - 0.004;
+      let reward = (player.x - previousX) * 0.035 - 0.004 + (landed ? 0.08 : 0);
       let done = false;
       let outcome = "";
 
@@ -160,7 +191,7 @@
         && player.y < sentry.y + sentry.radius
         && player.y + PLAYER_HEIGHT > sentry.y - sentry.radius,
       );
-      if (player.x + PLAYER_WIDTH >= WORLD_WIDTH - 56) {
+      if (player.x + PLAYER_WIDTH >= this.goalX) {
         reward += 12;
         done = true;
         outcome = "finished";
@@ -251,7 +282,7 @@
       return ACTIONS - 1;
     }
 
-    train(samples, learningRate = 0.0007) {
+    train(samples, learningRate = 0.0003) {
       const parameters = [
         ["w1", this.w1], ["b1", this.b1],
         ["w2", this.w2], ["b2", this.b2],
@@ -266,10 +297,13 @@
       }
 
       const batchScale = 1 / samples.length;
+      let approximateKl = 0;
       for (const sample of samples) {
         const { z1, h1, z2, h2, probabilities, value } = this.forward(sample.observation);
         const logProbability = Math.log(Math.max(probabilities[sample.action], 1e-8));
-        const ratio = Math.exp(clamp(logProbability - sample.oldLogProbability, -10, 10));
+        const logRatio = logProbability - sample.oldLogProbability;
+        const ratio = Math.exp(clamp(logRatio, -10, 10));
+        approximateKl += ratio - 1 - logRatio;
         const clipped = clamp(ratio, 0.8, 1.2);
         const adv = sample.advantage;
         const policyActive = !((adv >= 0 && ratio > clipped) || (adv < 0 && ratio < clipped));
@@ -352,6 +386,7 @@
           this.applyAdamRow(parameter, gradient, this.m[name], this.v[name], learningRate, normScale, correction1, correction2);
         }
       }
+      return approximateKl / samples.length;
     }
 
     applyAdamRow(parameter, gradient, firstMoment, secondMoment, learningRate, normScale, correction1, correction2) {
@@ -397,7 +432,8 @@
   class PPOTrainer {
     constructor(agent) {
       this.agent = agent;
-      this.environment = new PlatformEnvironment();
+      this.curriculumStage = 0;
+      this.environment = new PlatformEnvironment(this.curriculumStage);
       this.observation = this.environment.observe();
       this.steps = 0;
       this.episodes = 0;
@@ -406,6 +442,9 @@
       this.rolloutLength = 192;
       this.minibatchSize = 32;
       this.epochs = 3;
+      this.learningRateScale = 1;
+      this.lastApproxKl = 0;
+      this.learningScheduleSteps = 0;
     }
 
     trainRollout() {
@@ -429,12 +468,15 @@
         });
         this.observation = result.observation;
         this.steps += 1;
+        this.learningScheduleSteps += 1;
         this.bestProgress = Math.max(this.bestProgress, this.environment.bestProgress);
         if (result.done) {
           this.episodes += 1;
           this.recentOutcomes.push(result.outcome === "finished" ? 1 : 0);
-          if (this.recentOutcomes.length > 20) this.recentOutcomes.shift();
-          this.observation = this.environment.reset();
+          if (this.recentOutcomes.length > 12) this.recentOutcomes.shift();
+          if (!this.advanceCurriculumIfReady()) {
+            this.observation = this.environment.reset();
+          }
         }
       }
 
@@ -453,15 +495,52 @@
       const standardDeviation = Math.sqrt(variance) + 1e-8;
       for (const sample of rollout) sample.advantage = (sample.advantage - mean) / standardDeviation;
 
+      const learningRate = this.learningRate;
+      const targetKl = 0.015;
+      let klTotal = 0;
+      let maxKl = 0;
+      let minibatches = 0;
+      let stopEarly = false;
       for (let epoch = 0; epoch < this.epochs; epoch += 1) {
         for (let i = rollout.length - 1; i > 0; i -= 1) {
           const j = randomIndex(i + 1);
           [rollout[i], rollout[j]] = [rollout[j], rollout[i]];
         }
         for (let start = 0; start < rollout.length; start += this.minibatchSize) {
-          this.agent.train(rollout.slice(start, start + this.minibatchSize));
+          const kl = this.agent.train(rollout.slice(start, start + this.minibatchSize), learningRate);
+          klTotal += kl;
+          maxKl = Math.max(maxKl, kl);
+          minibatches += 1;
+          if (kl > targetKl * 2) {
+            stopEarly = true;
+            break;
+          }
         }
+        if (stopEarly) break;
       }
+      this.lastApproxKl = minibatches ? klTotal / minibatches : 0;
+      if (maxKl > targetKl * 2) this.learningRateScale = Math.max(0.25, this.learningRateScale * 0.5);
+      else if (this.lastApproxKl < targetKl * 0.25) this.learningRateScale = Math.min(1.25, this.learningRateScale * 1.05);
+    }
+
+    get learningRate() {
+      const scheduleProgress = clamp(this.learningScheduleSteps / 5_000_000, 0, 1);
+      const scheduledRate = 0.0003 * (1 - 0.9 * scheduleProgress);
+      return scheduledRate * this.learningRateScale;
+    }
+
+    advanceCurriculumIfReady() {
+      if (
+        this.curriculumStage >= curriculum.length - 1
+        || this.recentOutcomes.length < 12
+        || this.successRate < 2 / 3
+      ) {
+        return false;
+      }
+      this.curriculumStage += 1;
+      this.recentOutcomes = [];
+      this.observation = this.environment.setCurriculumStage(this.curriculumStage);
+      return true;
     }
 
     get successRate() {
@@ -490,6 +569,10 @@
     mode: document.getElementById("mode-label"),
     progressLabel: document.getElementById("progress-label"),
     activeRunPercent: document.getElementById("active-run-percent"),
+    curriculumStage: document.getElementById("curriculum-stage"),
+    curriculumSteps: Array.from(document.querySelectorAll(".curriculum-steps span")),
+    learningRate: document.getElementById("learning-rate"),
+    approxKl: document.getElementById("approx-kl"),
   };
   const heldKeys = new Set();
   let training = false;
@@ -536,7 +619,7 @@
 
     context.save();
     context.translate(-cameraX, 0);
-    for (const platform of platforms) {
+    for (const platform of environment.platforms) {
       context.fillStyle = "#4d9b70";
       context.fillRect(platform.left, platform.top, platform.right - platform.left, HEIGHT - platform.top + 10);
       context.fillStyle = "#89c978";
@@ -548,7 +631,7 @@
       }
     }
 
-    for (const gap of gaps) {
+    for (const gap of environment.gaps) {
       context.fillStyle = "#293958";
       context.fillRect(gap.left, GROUND_Y, gap.right - gap.left, HEIGHT - GROUND_Y);
       context.fillStyle = "#ed9471";
@@ -677,18 +760,26 @@
       }
       drawWorld(game, "HUMAN PLAY", game.player.x / WORLD_WIDTH);
     } else {
-      drawWorld(trainer.environment, "TRAINING SIMULATION", trainer.environment.player.x / WORLD_WIDTH);
+      drawWorld(trainer.environment, "TRAINING SIMULATION", trainer.environment.player.x / trainer.environment.goalX);
     }
     requestAnimationFrame(render);
   }
 
   function updateTrainingStats() {
+    const stage = curriculum[trainer.curriculumStage];
     ui.steps.textContent = trainer.steps.toLocaleString();
     ui.episodes.textContent = trainer.episodes.toLocaleString();
     ui.best.textContent = `${Math.round(trainer.bestProgress * 100)}%`;
     ui.success.textContent = trainer.successRate === null ? "—" : `${Math.round(trainer.successRate * 100)}%`;
+    ui.curriculumStage.textContent = `STAGE ${trainer.curriculumStage + 1} / ${curriculum.length} · ${stage.name.toUpperCase()}`;
+    ui.curriculumSteps.forEach((element, index) => {
+      element.classList.toggle("complete", index < trainer.curriculumStage);
+      element.classList.toggle("current", index === trainer.curriculumStage);
+    });
+    ui.learningRate.textContent = trainer.learningRate.toExponential(1);
+    ui.approxKl.textContent = trainer.lastApproxKl.toFixed(3);
     if (training) {
-      ui.status.textContent = `Learning from ${trainer.steps.toLocaleString()} steps. Best run: ${Math.round(trainer.bestProgress * 100)}%.`;
+      ui.status.textContent = `Stage ${trainer.curriculumStage + 1}: ${stage.name}. LR ${trainer.learningRate.toExponential(1)} · KL ${trainer.lastApproxKl.toFixed(3)}.`;
     }
   }
 
@@ -700,6 +791,11 @@
         episodes: trainer.episodes,
         bestProgress: trainer.bestProgress,
         recentOutcomes: trainer.recentOutcomes,
+        curriculumStage: trainer.curriculumStage,
+        curriculumVersion: CURRICULUM_VERSION,
+        learningRateScale: trainer.learningRateScale,
+        lastApproxKl: trainer.lastApproxKl,
+        learningScheduleSteps: trainer.learningScheduleSteps,
       }));
       ui.saved.textContent = "CHECKPOINT SAVED";
     } catch (error) {
@@ -713,14 +809,33 @@
     if (!saved) return;
     const data = JSON.parse(saved);
     agent.load(data.brain);
+    const curriculumIsCurrent = data.curriculumVersion === CURRICULUM_VERSION;
+    const savedStage = Number.isInteger(data.curriculumStage) ? data.curriculumStage : 0;
+    trainer.curriculumStage = clamp(
+      curriculumIsCurrent ? savedStage : Math.min(savedStage, 3),
+      0,
+      curriculum.length - 1,
+    );
+    trainer.observation = trainer.environment.setCurriculumStage(trainer.curriculumStage);
     trainer.steps = Number.isFinite(data.steps) ? data.steps : 0;
     trainer.episodes = Number.isFinite(data.episodes) ? data.episodes : 0;
     trainer.bestProgress = Number.isFinite(data.bestProgress) ? data.bestProgress : 0;
-    trainer.recentOutcomes = Array.isArray(data.recentOutcomes) ? data.recentOutcomes.slice(-20) : [];
+    trainer.recentOutcomes = curriculumIsCurrent && Array.isArray(data.recentOutcomes)
+      ? data.recentOutcomes.slice(-12)
+      : [];
+    trainer.learningRateScale = curriculumIsCurrent && Number.isFinite(data.learningRateScale)
+      ? clamp(data.learningRateScale, 0.25, 1.25)
+      : 1;
+    trainer.lastApproxKl = curriculumIsCurrent && Number.isFinite(data.lastApproxKl) ? data.lastApproxKl : 0;
+    trainer.learningScheduleSteps = curriculumIsCurrent && Number.isFinite(data.learningScheduleSteps)
+      ? Math.max(0, data.learningScheduleSteps)
+      : 0;
     lastSaveAt = trainer.steps;
     document.querySelector(".intro").textContent = "Loaded a checkpoint from this browser. Continue training it or watch its current policy.";
     ui.saved.textContent = "CHECKPOINT SAVED";
-    ui.status.textContent = `Loaded saved brain after ${trainer.steps.toLocaleString()} training steps.`;
+    ui.status.textContent = curriculumIsCurrent
+      ? `Loaded saved brain after ${trainer.steps.toLocaleString()} training steps.`
+      : `Updated saved brain. Resuming at stage ${trainer.curriculumStage + 1} with a fresh learning-rate schedule.`;
     updateTrainingStats();
   }
 
@@ -730,12 +845,13 @@
     ui.train.textContent = training ? "Ⅱ  Pause training" : "▶  Resume training";
     ui.watch.textContent = "◎  Watch the agent";
     if (!training) {
-      ui.status.textContent = `Training paused after ${trainer.steps.toLocaleString()} steps.`;
+      ui.status.textContent = `Paused at ${trainer.steps.toLocaleString()} steps · LR ${trainer.learningRate.toExponential(1)} · KL ${trainer.lastApproxKl.toFixed(3)}.`;
       saveBrain();
     } else {
+      const stage = curriculum[trainer.curriculumStage];
       ui.status.textContent = trainer.steps
-        ? "Continuing training from the current policy. You can pause at any time."
-        : "Learning from scratch. You can pause at any time.";
+        ? `Continuing at stage ${trainer.curriculumStage + 1}: ${stage.name}. You can pause at any time.`
+        : `Starting at stage 1: ${stage.name}. Training will advance as performance improves.`;
     }
   });
 
@@ -773,8 +889,11 @@
     trainer.episodes = 0;
     trainer.recentOutcomes = [];
     trainer.bestProgress = 0;
-    trainer.environment.reset();
-    trainer.observation = trainer.environment.observe();
+    trainer.curriculumStage = 0;
+    trainer.learningRateScale = 1;
+    trainer.lastApproxKl = 0;
+    trainer.learningScheduleSteps = 0;
+    trainer.observation = trainer.environment.setCurriculumStage(0);
     lastSaveAt = 0;
     updateTrainingStats();
     ui.saved.textContent = "NO CHECKPOINT";
@@ -798,6 +917,7 @@
     ui.status.textContent = `Could not load the saved brain: ${error.message}`;
     ui.saved.textContent = "CHECKPOINT ERROR";
   }
+  updateTrainingStats();
   drawWorld(game, "HUMAN PLAY", 0);
   requestAnimationFrame(render);
 })();

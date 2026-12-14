@@ -87,12 +87,19 @@
             <button id="watch-button" class="button secondary" type="button"><span class="button-icon" aria-hidden="true">◉</span> Watch the agent</button>
           </div>
 
-          <div class="stats-heading"><span>TRAINING METRICS</span><span>LIVE</span></div>
+          <div class="stats-heading"><span>TRAINING METRICS</span><span id="curriculum-stage">STAGE 1 / 9 · RUN-UP</span></div>
+          <div class="curriculum-steps" aria-label="Nine-stage learning curriculum">
+            <span class="current"></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span>
+          </div>
+          <div class="optimizer-readout">
+            <span>LEARNING RATE</span><strong id="learning-rate">3.0e-4</strong>
+            <span>POLICY KL <b id="approx-kl">0.000</b></span>
+          </div>
           <div class="stats" aria-live="polite">
             <div class="stat-card"><span>Training steps</span><strong id="steps-stat">0</strong><small>environment frames</small></div>
             <div class="stat-card"><span>Episodes finished</span><strong id="episodes-stat">0</strong><small>course attempts</small></div>
             <div class="stat-card"><span>Best progress</span><strong id="best-stat">0%</strong><small>personal best</small></div>
-            <div class="stat-card"><span>Recent success</span><strong id="success-stat">—</strong><small>last 20 attempts</small></div>
+            <div class="stat-card"><span>Recent success</span><strong id="success-stat">—</strong><small>last 12 attempts</small></div>
           </div>
 
           <div class="progress-label"><span>ACTIVE RUN</span><span id="active-run-percent">0%</span></div>
@@ -111,7 +118,7 @@
       <footer class="note">
         <span class="note-icon" aria-hidden="true">i</span>
         <p><strong>Learning, not a pre-trained demo.</strong> PPO, generalized advantage estimation, and a neural network run in your browser. The harder course may take many training steps; mastering it is not guaranteed. Training checkpoints stay on this device.</p>
-        <span class="note-version">LOCAL · V2</span>
+        <span class="note-version">LOCAL · V4</span>
       </footer>
     </main>
     <script src="game.js"></script>
